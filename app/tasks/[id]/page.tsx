@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useState, use } from 'react';
+import React, { Suspense, useEffect, useState, use } from 'react';
 import AppShell from '@/components/AppShell';
 import CaptionEditor from '@/components/CaptionEditor';
 import { createClient } from '@/lib/supabase/client';
+
 
 interface CommentRow {
   id: string;
@@ -21,6 +22,16 @@ interface VersionRow {
 }
 
 export default function TaskDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <AppShell>
+      <Suspense fallback={<div className="p-10 text-center text-sm text-slate-500">Loading task...</div>}>
+        <TaskDetailContent params={params} />
+      </Suspense>
+    </AppShell>
+  );
+}
+  
+  function TaskDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const supabase = createClient();
 
