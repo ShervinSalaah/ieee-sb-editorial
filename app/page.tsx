@@ -1,69 +1,160 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import AppShell from '@/components/AppShell';
+import { createClient } from '@/lib/supabase/client';
+
+interface TaskRow {
+  id: string;
+  title: string;
+  task_type: string;
+  status: string;
+  task_deadline: string | null;
+  publishing_date: string | null;
+  event_id: string | null;
+  assignee_email: string | null;
+  profiles?: { username?: string; full_name?: string } | null;
+  events?: { name?: string } | null;
+}
+
+interface EventRow {
+  id: string;
+  name: string;
+  default_footer: string;
+}
+
+export default function WorkspacePage() {
+  const supabase = createClient();
+  const [tab, setTab] = useState<'draft' | 'review' | 'approved' | 'archive'>('draft');
+  const [events, setEvents] = useState<EventRow[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<string>('all');
+  const [tasks, setTasks] = useState<TaskRow[]>([]);
+  const [footerDraft, setFooterDraft] = useState('');
+
+  useEffect(() => {
+    const load = async () => {
+      const { data: evData } = await supabase
+        .from('events')
+        .select('id, name, default_footer')
+        .order('created_at', { ascending: false });
+      if (evData) setEvents(evData);
+
+      const { data: taskData } = await supabase
+        .from('tasks')
+        .select('id, title, task_type, status, task_deadline, publishing_date, event_id, assignee_email, profiles(username, full_name), events(name)')
+        .order('created_at', { ascending: false });
+      if (taskData) setTasks(taskData as unknown as TaskRow[]);
+    };
+    load();
+  }, [supabase]);
+
+  useEffect(() => {
+    const ev = events.find((e) => e.id === selectedEventId);
+    setFooterDraft(ev?.default_footer || '');
+  }, [events, selectedEventId]);
+
+  const saveEventFooter = async () => {
+    if (selectedEventId === 'all') return;
+    await supabase.from('events').update({ default_footer: footerDraft }).eq('id', selectedEventId);
+    setEvents((prev) =>
+      prev.map((e) => (e.id === selectedEventId ? { ...e, default_footer: footerDraft } : e))
+    );
+  };
+
+  const daysLeft = (deadline: string | null) => {
+    if (!deadline) return 'No deadline';
+    const diff = Math.ceil((new Date(deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+    return diff >= 0 ? `${diff}d left` : `${Math.abs(diff)}d overdue`;
+  };
+
+  const filtered = tasks.filter((t) => {
+    if (selectedEventId !== 'all' && t.event_id !== selectedEventId) return false;
+    if (tab === 'draft') return t.status === 'draft';
+    if (tab === 'review') return ['in_review', 'event_lead_approved', 'main_lead_approved'].includes(t.status);
+    if (tab === 'approved') return t.status === 'exco_approved';
+    return t.status === 'completed';
+  });
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <AppShell>
+      <div className="max-w-6xl mx-auto p-6 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-[#00629B]">Editorial Workspace</h1>
+            <p className="text-xs text-slate-500">Only events and tasks you are authorized to access appear here.</p>
+          </div>
+          <select
+            value={selectedEventId}
+            onChange={(e) => setSelectedEventId(e.target.value)}
+            className="p-2 text-sm border rounded-lg bg-white"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+            <option value="all">All Accessible Events</option>
+            {events.map((ev) => (
+              <option key={ev.id} value={ev.id}>{ev.name}</option>
+            ))}
+          </select>
+        </div>
+
+        {selectedEventId !== 'all' && (
+          <div className="bg-white border border-blue-100 rounded-xl p-4 space-y-2">
+            <label className="text-xs font-bold text-[#00629B]">Customizable Event Footer</label>
+            <textarea
+              rows={3}
+              value={footerDraft}
+              onChange={(e) => setFooterDraft(e.target.value)}
+              className="w-full p-2 text-xs border rounded-lg font-mono"
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            <button
+              type="button"
+              onClick={saveEventFooter}
+              className="px-3 py-1.5 text-xs bg-[#00629B] text-white rounded-lg"
+            >
+              Save Event Footer
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          {(['draft', 'review', 'approved', 'archive'] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold capitalize ${
+                tab === key ? 'bg-[#00629B] text-white' : 'bg-white border text-slate-700'
+              }`}
+            >
+              {key === 'archive' ? 'Completed Archives' : key}
+            </button>
+          ))}
         </div>
-      </main>
-    </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filtered.map((t) => (
+            <Link
+              key={t.id}
+              href={`/tasks/${t.id}`}
+              className="block bg-white border border-blue-100 rounded-xl p-4 hover:border-[#00629B] transition shadow-sm space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] uppercase font-bold text-[#00629B]">{t.task_type}</span>
+                <span className="text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-medium">
+                  {daysLeft(t.task_deadline)}
+                </span>
+              </div>
+              <h2 className="font-bold text-slate-900 text-sm">{t.title}</h2>
+              <p className="text-xs text-slate-500">
+                Assigned to: @{t.profiles?.username || t.assignee_email || 'unassigned'}
+              </p>
+              <div className="text-[11px] text-slate-400 flex justify-between pt-1 border-t">
+                <span>Status: {t.status}</span>
+                <span>Pub: {t.publishing_date || 'TBD'}</span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </AppShell>
   );
 }
